@@ -97,14 +97,17 @@
       border-radius: 999px;
       padding: 3px;
       gap: 2px;
+      flex-wrap: nowrap;
+      max-width: 100%;
+      overflow-x: auto;
     }
     .curr-btn {
       border: none;
       background: transparent;
       color: #cbd5e1;
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 800;
-      padding: 7px 13px;
+      padding: 6px 11px;
       border-radius: 999px;
       cursor: pointer;
       white-space: nowrap;
@@ -569,13 +572,14 @@
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
-        <span class="brand-badge">TikTok Shop JP</span>
+        <span class="brand-badge">JP · KR · US</span>
         <h1>크로스보더 마진 계산기</h1>
       </div>
       <div class="topbar-actions">
         <div class="currency-switch" role="tablist" aria-label="통화 선택">
           <button type="button" class="curr-btn active" id="btnCurrJpy" data-curr="JPY" role="tab" aria-selected="true">🇯🇵 일본 (엔)</button>
           <button type="button" class="curr-btn" id="btnCurrKrw" data-curr="KRW" role="tab" aria-selected="false">🇰🇷 한국 (원)</button>
+          <button type="button" class="curr-btn" id="btnCurrUsd" data-curr="USD" role="tab" aria-selected="false">🇺🇸 미국 (달러)</button>
         </div>
         <button class="btn-reset" id="btnReset">기본값 복원</button>
       </div>
@@ -619,12 +623,23 @@
 
       <div class="field">
         <div class="field-row">
-          <label for="fx">적용 환율 (1엔 기준)</label>
+          <label for="fx">엔화 환율 (1엔 기준)</label>
           <span class="field-hint">100엔 = <span id="fx100Hint">900</span>원</span>
         </div>
         <div class="input-wrap">
           <input type="number" id="fx" value="9" min="0.1" step="0.1" inputmode="decimal" />
           <span class="input-unit">원 / 엔</span>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="field-row">
+          <label for="usdFx">달러 환율 (1달러 기준)</label>
+          <span class="field-hint">1달러 ≈ <span id="usdJpyHint">155.6</span>엔</span>
+        </div>
+        <div class="input-wrap">
+          <input type="number" id="usdFx" value="1400" min="1" step="1" inputmode="decimal" />
+          <span class="input-unit">원 / 달러</span>
         </div>
       </div>
 
@@ -879,6 +894,7 @@
     const DEFAULTS = {
       price: 3000,
       fx: 9,
+      usdFx: 1400,
       cost: 800,
       shipping: 600,
       packaging: 100,
@@ -892,7 +908,7 @@
 
     const STORAGE_KEY = 'tiktok_jp_margin_saved_v2';
     let taxMode = DEFAULTS.taxMode;
-    let currency = 'JPY'; // 'JPY' | 'KRW'
+    let currency = 'JPY'; // 'JPY' | 'KRW' | 'USD'
     let lastRecommendedPriceJpy = null;
     let currentSlices = [];
     let savedItems = loadSaved();
@@ -904,67 +920,113 @@
     };
     const fmt = (n) => Math.round(n).toLocaleString('ko-KR');
     const fmt1 = (n) => (Math.round(n * 10) / 10).toFixed(1);
+    const fmtUsd = (n) => `$${(Math.round(n * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     const isKrw = () => currency === 'KRW';
-    const moneyStr = (jpy, fx, mode) => {
-      const useKrw = mode ? mode === 'KRW' : isKrw();
-      return useKrw ? `${fmt(jpy * fx)}원` : `${fmt(jpy)}엔`;
+    const isUsd = () => currency === 'USD';
+    const getUsdFx = () => num('usdFx') || DEFAULTS.usdFx;
+    const jpyToCurrVal = (jpy, curr, fx, usdFx) => {
+      if (curr === 'KRW') return jpy * fx;
+      if (curr === 'USD') return (jpy * fx) / (usdFx || DEFAULTS.usdFx);
+      return jpy;
     };
-    const otherMoneyStr = (jpy, fx) => isKrw() ? `${fmt(jpy)}엔` : `${fmt(jpy * fx)}원`;
+    const currValToJpy = (val, curr, fx, usdFx) => {
+      if (curr === 'KRW') return val / fx;
+      if (curr === 'USD') return (val * (usdFx || DEFAULTS.usdFx)) / fx;
+      return val;
+    };
+    const formatByCurr = (jpy, fx, curr, usdFx) => {
+      const c = curr || currency;
+      const u = usdFx || getUsdFx();
+      if (c === 'KRW') return `${fmt(jpy * fx)}원`;
+      if (c === 'USD') return fmtUsd((jpy * fx) / u);
+      return `${fmt(jpy)}엔`;
+    };
+    const moneyStr = (jpy, fx, mode, usdFx) => formatByCurr(jpy, fx, mode || currency, usdFx);
+    const otherMoneyStr = (jpy, fx, usdFx) => {
+      const u = usdFx || getUsdFx();
+      if (currency === 'KRW') return `${fmt(jpy)}엔`;
+      if (currency === 'USD') return `${fmt(jpy * fx)}원`;
+      return `${fmt(jpy * fx)}원`;
+    };
+    const currLabel = (c) => (c === 'KRW' ? '원화' : c === 'USD' ? '달러' : '엔화');
+    const currShort = (c) => (c === 'KRW' ? '원' : c === 'USD' ? '달러' : '엔');
+    const otherCurrLabel = (c) => (c === 'JPY' ? '원화' : c === 'KRW' ? '엔화' : '원화');
+    const otherCurrShort = (c) => (c === 'JPY' ? '원' : c === 'KRW' ? '엔' : '원');
 
-    function applyCurrencyUI(fx) {
-      $('btnCurrJpy').classList.toggle('active', !isKrw());
-      $('btnCurrJpy').setAttribute('aria-selected', String(!isKrw()));
-      $('btnCurrKrw').classList.toggle('active', isKrw());
-      $('btnCurrKrw').setAttribute('aria-selected', String(isKrw()));
+    function applyCurrencyUI(fx, usdFx) {
+      const u = usdFx || getUsdFx();
+      $('btnCurrJpy').classList.toggle('active', currency === 'JPY');
+      $('btnCurrJpy').setAttribute('aria-selected', String(currency === 'JPY'));
+      $('btnCurrKrw').classList.toggle('active', currency === 'KRW');
+      $('btnCurrKrw').setAttribute('aria-selected', String(currency === 'KRW'));
+      $('btnCurrUsd').classList.toggle('active', currency === 'USD');
+      $('btnCurrUsd').setAttribute('aria-selected', String(currency === 'USD'));
 
-      $('priceUnit').textContent = isKrw() ? '원 (KRW)' : '엔 (JPY)';
+      $('priceUnit').textContent = currency === 'KRW' ? '원 (KRW)' : currency === 'USD' ? '달러 (USD)' : '엔 (JPY)';
       document.querySelectorAll('.js-money-unit').forEach(el => {
-        el.textContent = isKrw() ? '원' : '엔';
+        el.textContent = currShort(currency);
       });
 
-      const step = isKrw() ? '100' : '10';
+      const step = currency === 'KRW' ? '100' : currency === 'USD' ? '0.01' : '10';
       ['price', 'cost', 'shipping', 'packaging'].forEach(id => {
         $(id).step = step;
+        $(id).setAttribute('inputmode', currency === 'USD' ? 'decimal' : 'numeric');
       });
 
       const slider = $('priceSlider');
-      if (isKrw()) {
+      if (currency === 'KRW') {
         slider.min = Math.round(1000 * fx);
         slider.max = Math.round(15000 * fx);
         slider.step = Math.max(100, Math.round(100 * fx / 100) * 100);
+      } else if (currency === 'USD') {
+        slider.min = Math.max(1, Math.floor((1000 * fx) / u));
+        slider.max = Math.max(50, Math.ceil((15000 * fx) / u));
+        slider.step = '0.5';
       } else {
         slider.min = 1000;
         slider.max = 15000;
         slider.step = 100;
       }
 
-      const deltas = isKrw() ? [-5000, -1000, 1000, 5000] : [-500, -100, 100, 500];
+      const deltas = currency === 'KRW'
+        ? [-5000, -1000, 1000, 5000]
+        : currency === 'USD'
+          ? [-5, -1, 1, 5]
+          : [-500, -100, 100, 500];
       const qbtns = $('priceQuickBtns').querySelectorAll('.qbtn');
       qbtns.forEach((btn, idx) => {
         const d = deltas[idx];
         btn.setAttribute('data-delta', String(d));
-        btn.textContent = d > 0 ? `+${d.toLocaleString('ko-KR')}` : d.toLocaleString('ko-KR');
+        if (currency === 'USD') {
+          btn.textContent = d > 0 ? `+$${d}` : `-$${Math.abs(d)}`;
+        } else {
+          btn.textContent = d > 0 ? `+${d.toLocaleString('ko-KR')}` : d.toLocaleString('ko-KR');
+        }
       });
 
-      $('bdCol1').textContent = isKrw() ? '원화' : '엔화';
-      $('bdCol2').textContent = isKrw() ? '엔화' : '원화';
-      $('simColRev').textContent = isKrw() ? '매출 (원)' : '매출 (엔)';
-      $('simColP1').textContent = isKrw() ? '순이익 (원)' : '순이익 (엔)';
-      $('simColP2').textContent = isKrw() ? '순이익 (엔)' : '순이익 (원)';
-      $('savedColP1').textContent = isKrw() ? '순이익(원)' : '순이익(엔)';
-      $('savedColP2').textContent = isKrw() ? '순이익(엔)' : '순이익(원)';
+      $('bdCol1').textContent = currLabel(currency);
+      $('bdCol2').textContent = otherCurrLabel(currency);
+      $('simColRev').textContent = `매출 (${currShort(currency)})`;
+      $('simColP1').textContent = `순이익 (${currShort(currency)})`;
+      $('simColP2').textContent = `순이익 (${otherCurrShort(currency)})`;
+      $('savedColP1').textContent = `순이익(${currShort(currency)})`;
+      $('savedColP2').textContent = `순이익(${otherCurrShort(currency)})`;
     }
 
     function switchCurrency(nextCurr) {
       if (nextCurr === currency) return;
       const fx = num('fx') || 9;
+      const usdFx = getUsdFx();
       ['price', 'cost', 'shipping', 'packaging'].forEach(id => {
         const curVal = num(id);
-        const converted = nextCurr === 'KRW' ? Math.round(curVal * fx) : Math.round(curVal / fx);
-        $(id).value = converted;
+        const jpyVal = currValToJpy(curVal, currency, fx, usdFx);
+        const rawNext = jpyToCurrVal(jpyVal, nextCurr, fx, usdFx);
+        $(id).value = nextCurr === 'USD'
+          ? (Math.round(rawNext * 100) / 100).toFixed(2)
+          : Math.round(rawNext);
       });
       currency = nextCurr;
-      applyCurrencyUI(fx);
+      applyCurrencyUI(fx, usdFx);
       updateAll();
       renderSaved();
     }
@@ -986,15 +1048,16 @@
 
     function computeState() {
       const fx = num('fx') || 9;
+      const usdFx = getUsdFx();
       const rawPrice = num('price');
       const rawCost = num('cost');
       const rawShipping = num('shipping');
       const rawPackaging = num('packaging');
 
-      const price = isKrw() ? rawPrice / fx : rawPrice;
-      const cost = isKrw() ? rawCost / fx : rawCost;
-      const shipping = isKrw() ? rawShipping / fx : rawShipping;
-      const packaging = isKrw() ? rawPackaging / fx : rawPackaging;
+      const price = currValToJpy(rawPrice, currency, fx, usdFx);
+      const cost = currValToJpy(rawCost, currency, fx, usdFx);
+      const shipping = currValToJpy(rawShipping, currency, fx, usdFx);
+      const packaging = currValToJpy(rawPackaging, currency, fx, usdFx);
       const catFee = num('catFee');
       const creatorFee = num('creatorFee');
       const payFee = num('payFee');
@@ -1025,7 +1088,7 @@
       const bepJpy = (1 - totalVarRate) > 0.0001 ? Math.ceil(fixed / (1 - totalVarRate)) : Infinity;
 
       return {
-        rawPrice, price, fx, cost, shipping, packaging, fixed,
+        rawPrice, price, fx, usdFx, cost, shipping, packaging, fixed,
         catFee, creatorFee, payFee, reserveFee, taxRate, taxMode,
         catAmt, creAmt, payAmt, resAmt, taxAmt,
         totalVarRate, totalCost, profitJpy, profitKrw, marginPct, roiPct, bepJpy
@@ -1034,9 +1097,11 @@
 
     function setCenterInfo(label, jpy, krw, pct, color) {
       $('dcLabel').textContent = label;
-      $('dcVal').textContent = isKrw() ? `${fmt(krw)}원` : `${fmt(jpy)}엔`;
+      const fx = num('fx') || 9;
+      const usdFx = getUsdFx();
+      $('dcVal').textContent = moneyStr(jpy, fx, currency, usdFx);
       $('dcVal').style.color = color || 'var(--text)';
-      $('dcSub').textContent = isKrw() ? `${fmt(jpy)}엔 (${fmt1(pct)}%)` : `${fmt(krw)}원 (${fmt1(pct)}%)`;
+      $('dcSub').textContent = `${otherMoneyStr(jpy, fx, usdFx)} (${fmt1(pct)}%)`;
     }
 
     function renderDonut(slices, s) {
@@ -1093,10 +1158,11 @@
       const s = computeState();
 
       // Sync hints
-      $('priceKrwHint').textContent = otherMoneyStr(s.price, s.fx);
+      $('priceKrwHint').textContent = otherMoneyStr(s.price, s.fx, s.usdFx);
       $('fx100Hint').textContent = fmt(s.fx * 100);
-      $('fixedTotalHint').textContent = `고정비 합계 ${moneyStr(s.fixed, s.fx)}`;
-      $('taxAmountHint').textContent = `${moneyStr(s.taxAmt, s.fx)} (${s.taxMode === 'included' ? '税込' : '단순'})`;
+      $('usdJpyHint').textContent = fmt1(s.usdFx / s.fx);
+      $('fixedTotalHint').textContent = `고정비 합계 ${moneyStr(s.fixed, s.fx, currency, s.usdFx)}`;
+      $('taxAmountHint').textContent = `${moneyStr(s.taxAmt, s.fx, currency, s.usdFx)} (${s.taxMode === 'included' ? '税込' : '단순'})`;
       const sl = $('priceSlider');
       const slMin = parseFloat(sl.min);
       const slMax = parseFloat(sl.max);
@@ -1271,18 +1337,24 @@
       const it = savedItems[idx];
       if (!it) return;
       const fx = it.fx || 9;
+      const usdFx = it.usdFx || DEFAULTS.usdFx;
       $('fx').value = fx;
-      $('price').value = isKrw() ? Math.round(it.price * fx) : Math.round(it.price);
-      $('cost').value = isKrw() ? Math.round(it.cost * fx) : Math.round(it.cost);
-      $('shipping').value = isKrw() ? Math.round(it.shipping * fx) : Math.round(it.shipping);
-      $('packaging').value = isKrw() ? Math.round(it.packaging * fx) : Math.round(it.packaging);
+      $('usdFx').value = usdFx;
+      const conv = (v) => {
+        const val = jpyToCurrVal(v, currency, fx, usdFx);
+        return currency === 'USD' ? (Math.round(val * 100) / 100).toFixed(2) : Math.round(val);
+      };
+      $('price').value = conv(it.price);
+      $('cost').value = conv(it.cost);
+      $('shipping').value = conv(it.shipping);
+      $('packaging').value = conv(it.packaging);
       $('catFee').value = it.catFee;
       $('creatorFee').value = it.creatorFee;
       $('payFee').value = it.payFee;
       $('reserveFee').value = it.reserveFee;
       $('taxRate').value = it.taxRate;
       setTaxMode(it.taxMode || 'included');
-      applyCurrencyUI(fx);
+      applyCurrencyUI(fx, usdFx);
       updateAll();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     };
@@ -1302,10 +1374,11 @@
     // Event Bindings
     $('btnCurrJpy').addEventListener('click', () => switchCurrency('JPY'));
     $('btnCurrKrw').addEventListener('click', () => switchCurrency('KRW'));
+    $('btnCurrUsd').addEventListener('click', () => switchCurrency('USD'));
 
-    ['price', 'fx', 'cost', 'shipping', 'packaging', 'catFee', 'creatorFee', 'payFee', 'reserveFee', 'taxRate', 'targetMargin', 'dailyOrders']
+    ['price', 'fx', 'usdFx', 'cost', 'shipping', 'packaging', 'catFee', 'creatorFee', 'payFee', 'reserveFee', 'taxRate', 'targetMargin', 'dailyOrders']
       .forEach(id => $(id).addEventListener('input', () => {
-        if (id === 'fx' && isKrw()) applyCurrencyUI(num('fx') || 9);
+        if ((id === 'fx' || id === 'usdFx') && currency !== 'JPY') applyCurrencyUI(num('fx') || 9, getUsdFx());
         updateAll();
       }));
 
@@ -1316,9 +1389,9 @@
 
     document.querySelectorAll('[data-delta]').forEach(btn => {
       btn.addEventListener('click', () => {
-        const delta = parseInt(btn.getAttribute('data-delta'), 10);
+        const delta = parseFloat(btn.getAttribute('data-delta'));
         const next = Math.max(0, num('price') + delta);
-        $('price').value = next;
+        $('price').value = currency === 'USD' ? (Math.round(next * 100) / 100).toFixed(2) : Math.round(next);
         updateAll();
       });
     });
@@ -1357,7 +1430,9 @@
     $('btnApplyRec').addEventListener('click', () => {
       if (lastRecommendedPriceJpy) {
         const fx = num('fx') || 9;
-        $('price').value = isKrw() ? Math.round(lastRecommendedPriceJpy * fx) : Math.round(lastRecommendedPriceJpy);
+        const usdFx = getUsdFx();
+        const val = jpyToCurrVal(lastRecommendedPriceJpy, currency, fx, usdFx);
+        $('price').value = currency === 'USD' ? (Math.round(val * 100) / 100).toFixed(2) : Math.round(val);
         updateAll();
       }
     });
@@ -1379,6 +1454,7 @@
         name,
         price: Math.round(s.price),
         fx: s.fx,
+        usdFx: s.usdFx,
         cost: Math.round(s.cost),
         shipping: Math.round(s.shipping),
         packaging: Math.round(s.packaging),
@@ -1404,20 +1480,24 @@
         tbody.innerHTML = `<tr><td colspan="7" class="empty-state" style="color:#dc2626; font-weight:700;">먼저 비교할 상품을 1개 이상 저장해 주세요.</td></tr>`;
         return;
       }
-      const headers = ['상품명', '판매가(엔)', '원가(엔)', '배송비(엔)', '포장비(엔)', '카테고리(%)', '크리에이터(%)', '결제(%)', '예비비(%)', '소비세(%)', '소비세방식', '환율(원/엔)', '총비용(엔)', '순이익(엔)', '순이익(원)', '마진율(%)'];
-      const rows = savedItems.map(it => [
-        `"${String(it.name).replace(/"/g, '""')}"`,
-        it.price, it.cost, it.shipping, it.packaging,
-        it.catFee, it.creatorFee, it.payFee, it.reserveFee,
-        it.taxRate, it.taxMode === 'included' ? '포함역산' : '단순적용',
-        it.fx, it.totalCost, it.profitJpy, it.profitKrw, fmt1(it.marginPct)
-      ].join(','));
+      const headers = ['상품명', '판매가(엔)', '원가(엔)', '배송비(엔)', '포장비(엔)', '카테고리(%)', '크리에이터(%)', '결제(%)', '예비비(%)', '소비세(%)', '소비세방식', '엔화환율(원/엔)', '달러환율(원/달러)', '총비용(엔)', '순이익(엔)', '순이익(원)', '순이익(달러)', '마진율(%)'];
+      const rows = savedItems.map(it => {
+        const u = it.usdFx || DEFAULTS.usdFx;
+        const profitUsd = ((it.profitJpy * it.fx) / u).toFixed(2);
+        return [
+          `"${String(it.name).replace(/"/g, '""')}"`,
+          it.price, it.cost, it.shipping, it.packaging,
+          it.catFee, it.creatorFee, it.payFee, it.reserveFee,
+          it.taxRate, it.taxMode === 'included' ? '포함역산' : '단순적용',
+          it.fx, u, it.totalCost, it.profitJpy, it.profitKrw, profitUsd, fmt1(it.marginPct)
+        ].join(',');
+      });
       const csv = '\uFEFF' + [headers.join(','), ...rows].join('\n');
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'tiktok_shop_jp_margin.csv';
+      a.download = 'tiktok_shop_margin.csv';
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -1426,21 +1506,23 @@
 
     $('btnReset').addEventListener('click', () => {
       const fx = DEFAULTS.fx;
+      const usdFx = DEFAULTS.usdFx;
       Object.keys(DEFAULTS).forEach((k) => {
         if (k === 'taxMode') setTaxMode(DEFAULTS[k]);
         else if (['price', 'cost', 'shipping', 'packaging'].includes(k)) {
-          $(k).value = isKrw() ? Math.round(DEFAULTS[k] * fx) : DEFAULTS[k];
+          const val = jpyToCurrVal(DEFAULTS[k], currency, fx, usdFx);
+          $(k).value = currency === 'USD' ? (Math.round(val * 100) / 100).toFixed(2) : Math.round(val);
         } else if ($(k)) $(k).value = DEFAULTS[k];
       });
       document.querySelectorAll('.tax-preset').forEach(b => {
         b.classList.toggle('active', b.getAttribute('data-tax') === String(DEFAULTS.taxRate));
       });
-      applyCurrencyUI(fx);
+      applyCurrencyUI(fx, usdFx);
       updateAll();
     });
 
     // Init
-    applyCurrencyUI(num('fx') || 9);
+    applyCurrencyUI(num('fx') || 9, getUsdFx());
     updateAll();
     renderSaved();
   </script>
